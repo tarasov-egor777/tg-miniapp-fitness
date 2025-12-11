@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Тест - План питания</title>
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 20px;
+            max-width: 600px;
+            margin: 0 auto;
+        }
+        .test-box {
+            background: #f0f0f0;
+            padding: 20px;
+            border-radius: 10px;
+            margin: 20px 0;
+        }
+        button {
+            background: #3390ec;
+            color: white;
+            border: none;
+            padding: 15px 30px;
+            border-radius: 8px;
+            font-size: 16px;
+            cursor: pointer;
+            margin: 10px 5px;
+        }
+        button:hover {
+            background: #2a7bc8;
+        }
+    </style>
+</head>
+<body>
+    <h1>🧪 Тестовая страница</h1>
+    
+    <div class="test-box">
+        <h2>Проверка Telegram Web App API</h2>
+        <p id="telegram-status">Проверяем...</p>
+        <button onclick="testTelegram()">Проверить Telegram API</button>
+    </div>
+
+    <div class="test-box">
+        <h2>Инструкция</h2>
+        <p><strong>Это тестовая страница.</strong></p>
+        <p>Чтобы запустить настоящее приложение:</p>
+        <ol>
+            <li>Откройте терминал</li>
+            <li>Выполните: <code>cd webapp && npm install && npm run dev</code></li>
+            <li>Откройте http://localhost:5173</li>
+        </ol>
+    </div>
+
+    <script>
+        function testTelegram() {
+            const tg = window.Telegram?.WebApp;
+            const statusEl = document.getElementById('telegram-status');
+            
+            if (tg) {
+                statusEl.innerHTML = `
+                    ✅ Telegram Web App API доступен!<br>
+                    Версия: ${tg.version || 'неизвестна'}<br>
+                    Платформа: ${tg.platform || 'неизвестна'}
+                `;
+                tg.ready();
+                tg.expand();
+            } else {
+                statusEl.innerHTML = `
+                    ⚠️ Telegram Web App API не доступен<br>
+                    Это нормально, если открываете не из Telegram
+                `;
+            }
+        }
+
+        // Автоматическая проверка при загрузке
+        testTelegram();
+    </script>
+</body>
+</html>
+

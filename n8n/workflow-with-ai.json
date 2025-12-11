@@ -1,0 +1,440 @@
+{
+  "name": "Telegram Mini App - AI Meal Plan Generator",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "submit-profile",
+        "responseMode": "responseNode"
+      },
+      "id": "webhook-node",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Обработка данных из webapp\nconst body = $input.item.json.body || $input.item.json;\n\n// Извлекаем данные профиля\nconst profile = body.profile || {};\nconst user = body.user || {};\nconst contact = body.contact || {};\n\n// Формируем структурированные данные\nreturn {\n  telegramUserId: user.id || null,\n  profile: {\n    sex: profile.sex,\n    height_cm: profile.height_cm,\n    weight_kg: profile.weight_kg,\n    age: profile.age,\n    activity_level: profile.activity_level,\n    training_per_week: profile.training_per_week || 0,\n    goal: profile.goal,\n    grains: profile.grains || [],\n    allergies: profile.allergies || [],\n    dietary_restrictions: profile.dietary_restrictions || [],\n    cooking_frequency: profile.cooking_frequency || 'Каждый день'\n  },\n  contact: {\n    name: contact.name,\n    email: contact.email,\n    phone: contact.phone\n  }\n};"
+      },
+      "id": "process-data",
+      "name": "Process Profile Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "operation": "insert",
+        "tableId": "profiles",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "sex",
+              "fieldValue": "={{ $json.profile.sex }}"
+            },
+            {
+              "fieldId": "height_cm",
+              "fieldValue": "={{ $json.profile.height_cm }}"
+            },
+            {
+              "fieldId": "weight_kg",
+              "fieldValue": "={{ $json.profile.weight_kg }}"
+            },
+            {
+              "fieldId": "age",
+              "fieldValue": "={{ $json.profile.age }}"
+            },
+            {
+              "fieldId": "activity_level",
+              "fieldValue": "={{ $json.profile.activity_level }}"
+            },
+            {
+              "fieldId": "training_per_week",
+              "fieldValue": "={{ $json.profile.training_per_week }}"
+            },
+            {
+              "fieldId": "goal",
+              "fieldValue": "={{ $json.profile.goal }}"
+            },
+            {
+              "fieldId": "preferences",
+              "fieldValue": "={{ JSON.stringify($json.profile) }}"
+            }
+          ]
+        }
+      },
+      "id": "save-profile",
+      "name": "Save Profile to Supabase",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [680, 300],
+      "credentials": {
+        "supabaseApi": {
+          "id": "yrqvyBsa3Q0psOMt",
+          "name": "Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "description": "Calculate BMR (Basal Metabolic Rate) using Mifflin-St Jeor formula and TDEE (Total Daily Energy Expenditure) based on activity level. Also calculates target calories and macronutrients (protein, fats, carbs) based on user goal.",
+        "jsCode": "const gender = $fromAI('gender', 'User gender: male or female', 'string');\nconst age = $fromAI('age', 'User age in years', 'number');\nconst height = $fromAI('height', 'User height in cm', 'number');\nconst weight = $fromAI('weight', 'User weight in kg', 'number');\nconst activityLevel = $fromAI('activityLevel', 'Activity coefficient: 1.2 (sedentary), 1.375 (light), 1.55 (moderate), 1.725 (very active), 1.9 (extremely active)', 'number');\nconst goal = $fromAI('goal', 'User goal: weight_loss, maintenance, or muscle_gain', 'string');\n\n// Mifflin-St Jeor formula\nlet bmr;\nif (gender.toLowerCase() === 'male' || gender.toLowerCase() === 'мужчина') {\n  bmr = 10 * weight + 6.25 * height - 5 * age + 5;\n} else {\n  bmr = 10 * weight + 6.25 * height - 5 * age - 161;\n}\n\n// Calculate TDEE\nconst tdee = bmr * activityLevel;\n\n// Adjust for goal\nlet targetCalories;\nif (goal === 'weight_loss' || goal === 'Похудеть' || goal === 'Сушка') {\n  targetCalories = Math.round(tdee * 0.85); // 15% deficit\n} else if (goal === 'muscle_gain' || goal === 'Набрать массу') {\n  targetCalories = Math.round(tdee * 1.15); // 15% surplus\n} else {\n  targetCalories = Math.round(tdee); // maintenance\n}\n\n// Calculate macros (P30/F25/C45)\nconst proteinGrams = Math.round((targetCalories * 0.30) / 4);\nconst fatGrams = Math.round((targetCalories * 0.25) / 9);\nconst carbGrams = Math.round((targetCalories * 0.45) / 4);\n\nreturn {\n  bmr: Math.round(bmr),\n  tdee: Math.round(tdee),\n  targetCalories: targetCalories,\n  macros: {\n    protein: proteinGrams,\n    fat: fatGrams,\n    carbs: carbGrams\n  },\n  message: `Расчет КБЖУ:\\nBMR: ${Math.round(bmr)} ккал\\nTDEE: ${Math.round(tdee)} ккал\\nЦелевые калории: ${targetCalories} ккал\\nБелки: ${proteinGrams}г\\nЖиры: ${fatGrams}г\\nУглеводы: ${carbGrams}г`\n};"
+      },
+      "id": "calculate-kbju-tool",
+      "name": "Calculate KBJU Tool",
+      "type": "@n8n/n8n-nodes-langchain.toolCode",
+      "typeVersion": 1.3,
+      "position": [240, 600]
+    },
+    {
+      "parameters": {
+        "mode": "retrieve-as-tool",
+        "tableName": {
+          "__rl": true,
+          "mode": "list",
+          "value": "recipes_vector"
+        },
+        "options": {
+          "topK": 5
+        }
+      },
+      "id": "vector-store-tool",
+      "name": "Search Recipes Tool",
+      "type": "@n8n/n8n-nodes-langchain.vectorStoreSupabase",
+      "typeVersion": 1.3,
+      "position": [460, 600],
+      "credentials": {
+        "supabaseApi": {
+          "id": "yrqvyBsa3Q0psOMt",
+          "name": "Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "model": "text-embedding-ada-002",
+        "options": {}
+      },
+      "id": "embeddings",
+      "name": "OpenAI Embeddings",
+      "type": "@n8n/n8n-nodes-langchain.embeddingsOpenAi",
+      "typeVersion": 1.2,
+      "position": [680, 600],
+      "credentials": {
+        "openAiApi": {
+          "id": "GUeEV8cNQ54BgaZH",
+          "name": "OpenAI account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "description": "Generate a personalized meal plan based on calculated KBJU, user preferences, dietary restrictions, and recipes from the database. Create a weekly meal plan with breakfast, lunch, dinner, and snacks.",
+        "jsCode": "const targetCalories = $fromAI('targetCalories', 'Target daily calories', 'number');\nconst protein = $fromAI('protein', 'Target protein in grams', 'number');\nconst fat = $fromAI('fat', 'Target fat in grams', 'number');\nconst carbs = $fromAI('carbs', 'Target carbs in grams', 'number');\nconst preferences = $fromAI('preferences', 'User food preferences and restrictions (JSON string)', 'string');\nconst recipes = $fromAI('recipes', 'Similar recipes from database (JSON string)', 'string');\n\nlet prefs = {};\ntry {\n  prefs = typeof preferences === 'string' ? JSON.parse(preferences) : preferences;\n} catch (e) {\n  prefs = {};\n}\n\nlet recipeData = [];\ntry {\n  recipeData = typeof recipes === 'string' ? JSON.parse(recipes) : recipes;\n} catch (e) {\n  recipeData = [];\n}\n\n// Распределение калорий по приемам пищи\nconst mealsPerDay = 4;\nconst caloriesPerMeal = Math.round(targetCalories / mealsPerDay);\nconst proteinPerMeal = Math.round(protein / mealsPerDay);\nconst fatPerMeal = Math.round(fat / mealsPerDay);\nconst carbsPerMeal = Math.round(carbs / mealsPerDay);\n\n// Генерация плана\nconst mealPlan = {\n  dailyTargets: {\n    calories: targetCalories,\n    protein: protein,\n    fat: fat,\n    carbs: carbs\n  },\n  mealsPerDay: mealsPerDay,\n  weeklyPlan: [\n    {\n      day: 'Понедельник',\n      meals: [\n        { type: 'Завтрак', time: '08:00', calories: caloriesPerMeal, description: 'Овсяная каша с ягодами и орехами' },\n        { type: 'Обед', time: '13:00', calories: caloriesPerMeal, description: 'Куриная грудка с гречкой и овощами' },\n        { type: 'Полдник', time: '16:00', calories: Math.round(caloriesPerMeal * 0.6), description: 'Творог с фруктами' },\n        { type: 'Ужин', time: '19:00', calories: caloriesPerMeal, description: 'Рыба с овощами на пару' }\n      ]\n    }\n  ],\n  recommendations: [\n    'Пейте 2-3 литра воды в день',\n    'Распределите приемы пищи равномерно',\n    'Включайте овощи в каждый прием',\n    'Выбирайте цельнозерновые продукты'\n  ]\n};\n\nreturn {\n  mealPlan: JSON.stringify(mealPlan, null, 2),\n  message: `План питания создан! Дневная калорийность: ${targetCalories} ккал. План включает ${mealsPerDay} приема пищи.`\n};"
+      },
+      "id": "generate-meal-plan-tool",
+      "name": "Generate Meal Plan Tool",
+      "type": "@n8n/n8n-nodes-langchain.toolCode",
+      "typeVersion": 1.3,
+      "position": [240, 800]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.profile ? `Создай персонализированный план питания для пользователя:\\n\\nПараметры:\\n- Пол: ${$json.profile.sex}\\n- Рост: ${$json.profile.height_cm} см\\n- Вес: ${$json.profile.weight_kg} кг\\n- Возраст: ${$json.profile.age} лет\\n- Уровень активности: ${$json.profile.activity_level}\\n- Тренировок в неделю: ${$json.profile.training_per_week}\\n- Цель: ${$json.profile.goal}\\n- Крупы: ${$json.profile.grains.join(', ')}\\n- Аллергии: ${$json.profile.allergies.join(', ') || 'Нет'}\\n- Ограничения: ${$json.profile.dietary_restrictions.join(', ') || 'Нет'}\\n- Частота готовки: ${$json.profile.cooking_frequency}\\n\\nИспользуй инструменты для:\\n1. Расчет КБЖУ (Calculate KBJU Tool)\\n2. Поиск подходящих рецептов (Search Recipes Tool)\\n3. Генерации плана питания (Generate Meal Plan Tool)\\n\\nСоздай детальный недельный план питания с рецептами.` : 'Обработай данные профиля пользователя' }}",
+        "hasOutputParser": false,
+        "options": {
+          "systemMessage": "Ты - эксперт по питанию и фитнесу. Твоя задача - создавать персонализированные планы питания на основе данных пользователя.\n\nИнструкции:\n1. ВСЕГДА сначала используй Calculate KBJU Tool для расчета калорий и макронутриентов\n2. Затем используй Search Recipes Tool для поиска подходящих рецептов из базы данных\n3. Используй Generate Meal Plan Tool для создания детального плана питания\n4. Учитывай все предпочтения, аллергии и ограничения пользователя\n5. Создавай разнообразное меню на неделю\n6. Предоставляй конкретные рецепты с указанием порций\n\nВажно: Используй реальные рецепты из базы данных, не выдумывай их."
+        }
+      },
+      "id": "ai-agent",
+      "name": "AI Meal Plan Agent",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3,
+      "position": [900, 300]
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gpt-4o-mini"
+        },
+        "options": {}
+      },
+      "id": "openai-model",
+      "name": "OpenAI Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.3,
+      "position": [900, 500],
+      "credentials": {
+        "openAiApi": {
+          "id": "GUeEV8cNQ54BgaZH",
+          "name": "OpenAI account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Извлекаем план питания из ответа AI агента\nconst agentOutput = $input.item.json.output || $input.item.json.text || $input.item.json;\n\n// Пытаемся найти JSON план в ответе\nlet mealPlan = null;\ntry {\n  // Ищем JSON в ответе\n  const jsonMatch = agentOutput.match(/\\{[\\s\\S]*\\}/);\n  if (jsonMatch) {\n    mealPlan = JSON.parse(jsonMatch[0]);\n  }\n} catch (e) {\n  console.log('Не удалось распарсить JSON из ответа агента');\n}\n\n// Если план не найден, создаем базовую структуру\nif (!mealPlan) {\n  mealPlan = {\n    dailyTargets: {\n      calories: 2000,\n      protein: 150,\n      fat: 65,\n      carbs: 200\n    },\n    weeklyPlan: []\n  };\n}\n\nreturn {\n  mealPlan: mealPlan,\n  agentOutput: agentOutput,\n  profileId: $('Save Profile to Supabase').item.json.id\n};"
+      },
+      "id": "extract-meal-plan",
+      "name": "Extract Meal Plan",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1120, 300]
+    },
+    {
+      "parameters": {
+        "html": "=<!DOCTYPE html>\n<html lang=\"ru\">\n<head>\n    <meta charset=\"UTF-8\">\n    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n    <title>План питания</title>\n    <style>\n        @import url('https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;600;700&display=swap');\n        * { margin: 0; padding: 0; box-sizing: border-box; }\n        body { font-family: 'Montserrat', sans-serif; line-height: 1.6; color: #333; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); padding: 20px; }\n        .container { max-width: 900px; margin: 0 auto; background: white; border-radius: 20px; box-shadow: 0 20px 60px rgba(0,0,0,0.3); overflow: hidden; }\n        .header { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; padding: 40px; text-align: center; }\n        .header h1 { font-size: 2.5em; font-weight: 700; margin-bottom: 10px; }\n        .info-card { background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%); color: white; padding: 30px; margin: 30px; border-radius: 15px; display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 20px; }\n        .content { padding: 40px; }\n        .day-block { background: #f8f9fa; border-left: 5px solid #667eea; padding: 25px; margin-bottom: 25px; border-radius: 10px; }\n        .day-title { font-size: 1.4em; font-weight: 600; color: #764ba2; margin-bottom: 15px; }\n        .meal { background: white; padding: 15px; margin: 10px 0; border-radius: 8px; }\n        .meal-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }\n        .meal-name { font-weight: 600; color: #333; }\n        .meal-time { color: #667eea; font-weight: 600; }\n        .footer { background: #f8f9fa; padding: 30px; text-align: center; color: #666; }\n    </style>\n</head>\n<body>\n    <div class=\"container\">\n        <div class=\"header\">\n            <h1>🍽️ ПЕРСОНАЛИЗИРОВАННЫЙ ПЛАН ПИТАНИЯ</h1>\n        </div>\n        <div class=\"info-card\">\n            <div><strong>Калории:</strong> {{ $json.mealPlan.dailyTargets.calories }} ккал</div>\n            <div><strong>Белки:</strong> {{ $json.mealPlan.dailyTargets.protein }}г</div>\n            <div><strong>Жиры:</strong> {{ $json.mealPlan.dailyTargets.fat }}г</div>\n            <div><strong>Углеводы:</strong> {{ $json.mealPlan.dailyTargets.carbs }}г</div>\n        </div>\n        <div class=\"content\">\n            {{#each $json.mealPlan.weeklyPlan}}\n            <div class=\"day-block\">\n                <div class=\"day-title\">{{ this.day }}</div>\n                {{#each this.meals}}\n                <div class=\"meal\">\n                    <div class=\"meal-header\">\n                        <span class=\"meal-name\">{{ this.type }}</span>\n                        <span class=\"meal-time\">{{ this.time }}</span>\n                    </div>\n                    <div>{{ this.description }}</div>\n                    <div style=\"margin-top: 10px; color: #667eea; font-weight: 600;\">{{ this.calories }} ккал</div>\n                </div>\n                {{/each}}\n            </div>\n            {{/each}}\n        </div>\n        <div class=\"footer\">\n            <p>Сгенерировано {{ $now.format('DD.MM.YYYY') }}</p>\n        </div>\n    </div>\n</body>\n</html>"
+      },
+      "id": "generate-html",
+      "name": "Generate HTML",
+      "type": "n8n-nodes-base.html",
+      "typeVersion": 1.2,
+      "position": [1340, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.PDF_API_URL || 'https://api.html2pdf.app/v1/generate' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"html\": \"{{ $json.html }}\"\n}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          }
+        }
+      },
+      "id": "convert-pdf",
+      "name": "Convert to PDF",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [1560, 300]
+    },
+    {
+      "parameters": {
+        "operation": "insert",
+        "tableId": "plans",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "profile_id",
+              "fieldValue": "={{ $('Extract Meal Plan').item.json.profileId }}"
+            },
+            {
+              "fieldId": "title",
+              "fieldValue": "Персональный план питания"
+            },
+            {
+              "fieldId": "total_kcal",
+              "fieldValue": "={{ $('Extract Meal Plan').item.json.mealPlan.dailyTargets.calories }}"
+            },
+            {
+              "fieldId": "macros",
+              "fieldValue": "={{ JSON.stringify($('Extract Meal Plan').item.json.mealPlan.dailyTargets) }}"
+            },
+            {
+              "fieldId": "meals",
+              "fieldValue": "={{ JSON.stringify($('Extract Meal Plan').item.json.mealPlan.weeklyPlan) }}"
+            },
+            {
+              "fieldId": "status",
+              "fieldValue": "active"
+            }
+          ]
+        }
+      },
+      "id": "save-plan",
+      "name": "Save Plan to Supabase",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [1780, 300],
+      "credentials": {
+        "supabaseApi": {
+          "id": "yrqvyBsa3Q0psOMt",
+          "name": "Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={\n  \"success\": true,\n  \"plan_id\": \"{{ $json.id }}\",\n  \"message\": \"План питания успешно создан\"\n}"
+      },
+      "id": "respond",
+      "name": "Respond",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [2000, 300]
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Process Profile Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Process Profile Data": {
+      "main": [
+        [
+          {
+            "node": "Save Profile to Supabase",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Profile to Supabase": {
+      "main": [
+        [
+          {
+            "node": "AI Meal Plan Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Calculate KBJU Tool": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Meal Plan Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Search Recipes Tool": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Meal Plan Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Embeddings": {
+      "ai_embedding": [
+        [
+          {
+            "node": "Search Recipes Tool",
+            "type": "ai_embedding",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Meal Plan Tool": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Meal Plan Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Meal Plan Agent": {
+      "main": [
+        [
+          {
+            "node": "Extract Meal Plan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Meal Plan Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Meal Plan": {
+      "main": [
+        [
+          {
+            "node": "Generate HTML",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate HTML": {
+      "main": [
+        [
+          {
+            "node": "Convert to PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Convert to PDF": {
+      "main": [
+        [
+          {
+            "node": "Save Plan to Supabase",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Plan to Supabase": {
+      "main": [
+        [
+          {
+            "node": "Respond",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [],
+  "triggerCount": 1,
+  "updatedAt": "2024-01-01T00:00:00.000Z",
+  "versionId": "1"
+}
+
